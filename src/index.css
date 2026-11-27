@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Cairo", system-ui, sans-serif;
+  --color-ink: #0f2a3a;
+  --color-mint-50: #f0faf6;
+  --color-mint-100: #dcf3ea;
+  --color-mint-200: #bce6d6;
+  --color-sage-500: #6faa95;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5.5rem;
+}
+
+html[lang="ar"] body {
+  font-family: "Cairo", "Plus Jakarta Sans", system-ui, sans-serif;
+  line-height: 1.85;
+}
+
+html[lang="fr"] body {
+  font-family: "Plus Jakarta Sans", "Cairo", system-ui, sans-serif;
+  line-height: 1.7;
+}
+
+body {
+  background: #f7fbfc;
+  color: #1e3442;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  color: #0f2a3a;
+  line-height: 1.3;
+}
+
+:focus-visible {
+  outline: 3px solid #14b8a6;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@keyframes floaty {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+.animate-floaty { animation: floaty 6s ease-in-out infinite; }
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-up { animation: fadeUp .5s ease both; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .animate-floaty, .animate-fade-up { animation: none; }
+}
