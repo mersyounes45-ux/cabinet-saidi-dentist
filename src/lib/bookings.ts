@@ -1,25 +1,6 @@
 /**
- * Booking data service.
- *
- * - If VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are set, records are read/written
- *   through the Supabase REST API (PostgREST) on the `appointments` table.
- * - Otherwise it falls back to localStorage (demo storage) with seeded sample data.
- *
- * Suggested Supabase table (SQL):
- *
- *   create table appointments (
- *     id uuid primary key default gen_random_uuid(),
- *     name text not null,
- *     phone text not null,
- *     service text not null,
- *     date date not null,
- *     time text not null,
- *     notes text,
- *     status text not null default 'pending',
- *     created_at timestamptz not null default now()
- *   );
- *   alter table appointments enable row level security;
- *   -- add policies that fit your needs (e.g. anon insert; authenticated select/update).
+ * Booking data service (Supabase REST + localStorage fallback).
+ * Table columns: id, full_name, phone, service, appointment_date, time_slot, notes, status, created_at
  */
 import { todayISO } from "./schedule";
 
@@ -47,39 +28,51 @@ const LS_KEY = "dr-saidi-appointments-v1";
 export const isRemote = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
 /* ---------------- Remote (Supabase REST) ---------------- */
-const headers = () => ({
-  apikey: SUPABASE_KEY as string,
-  Authorization: `Bearer ${SUPABASE_KEY}`,
-  "Content-Type": "application/json",
-});
+const headers = (): Record<string, string> => {
+  const h: Record<string, string> = {
+    apikey: SUPABASE_KEY as string,
+    "Content-Type": "application/json",
+  };
+  // Legacy anon keys are JWTs (start with "eyJ"). New "sb_publishable_" keys must not be sent as Bearer.
+  if (SUPABASE_KEY && SUPABASE_KEY.startsWith("eyJ")) h.Authorization = `Bearer ${SUPABASE_KEY}`;
+  return h;
+};
 
 interface Row {
   id: string;
-  name: string;
+  full_name: string;
   phone: string;
   service: string;
-  date: string;
-  time: string;
+  appointment_date: string;
+  time_slot: string;
   notes: string | null;
-  status: BookingStatus;
-  created_at: string;
+  status: BookingStatus | null;
+  created_at: string | null;
 }
+
 const fromRow = (r: Row): Booking => ({
   id: r.id,
-  name: r.name,
+  name: r.full_name,
   phone: r.phone,
   service: r.service,
-  date: r.date,
-  time: r.time.slice(0, 5),
+  date: r.appointment_date,
+  time: (r.time_slot || "").slice(0, 5),
   notes: r.notes ?? "",
-  status: r.status,
-  createdAt: r.created_at,
+  status: r.status ?? "pending",
+  createdAt: r.created_at ?? new Date().toISOString(),
 });
 
 async function remote<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${TABLE}${path}`, { ...init, headers: { ...headers(), ...(init?.headers || {}) } });
-  if (!res.ok) throw new Error(`Supabase ${res.status}`);
-  return (res.status === 204 ? undefined : await res.json()) as T;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${TABLE}${path}`, {
+    ...init,
+    headers: { ...headers(), ...((init?.headers as Record<string, string>) || {}) },
+  });
+  if (!res.ok) {
+    const msg = await res.text().catch(() => "");
+    throw new Error(`Supabase ${res.status}: ${msg}`);
+  }
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }
 
 /* ---------------- Local demo storage ---------------- */
@@ -124,9 +117,10 @@ export async function listBookings(): Promise<Booking[]> {
   if (isRemote) {
     try {
       const rows = await remote<Row[]>("?select=*&order=created_at.desc");
-      return rows.map(fromRow);
+      return (rows || []).map(fromRow);
     } catch (e) {
-      console.warn("Supabase unavailable, using local demo data.", e);
+      console.warn("Supabase unavailable.", e);
+      return [];
     }
   }
   return readLocal().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
@@ -134,12 +128,25 @@ export async function listBookings(): Promise<Booking[]> {
 
 export async function createBooking(data: NewBooking): Promise<Booking> {
   if (isRemote) {
-    const rows = await remote<Row[]>("", {
+    const id = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+    // return=minimal: no read-back needed, so an INSERT-only policy is enough.
+    await remote<void>("", {
       method: "POST",
-      headers: { Prefer: "return=representation" },
-      body: JSON.stringify({ ...data, notes: data.notes || null, status: "pending" }),
+      headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({
+        id,
+        full_name: data.name,
+        phone: data.phone,
+        service: data.service,
+        appointment_date: data.date,
+        time_slot: data.time,
+        notes: data.notes || null,
+        status: "pending",
+        created_at: createdAt,
+      }),
     });
-    return fromRow(rows[0]);
+    return { ...data, id, status: "pending", createdAt };
   }
   const b: Booking = {
     ...data,
