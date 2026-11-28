@@ -66,60 +66,7 @@ function setAdminSession(session: AdminSession | null) {
 export async function signInAdmin(email: string, password: string): Promise<AdminSession> {
   if (!isRemote) {
     const demoSession: AdminSession = { access_token: "local-demo-token", email };
-    setAdminSession(demoSession);
-    return demoSession;
-  }
-  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
-    method: "POST",
-    headers: {
-      apikey: SUPABASE_KEY as string,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ email, password }),
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(errText || "Invalid login credentials");
-  }
-  const data = await res.json();
-  const session: AdminSession = {
-    access_token: data.access_token,
-    refresh_token: data.refresh_token,
-    email: data.user?.email ?? email,
-    expires_at: data.expires_at,
-  };
-  setAdminSession(session);
-  return session;
-}
-
-export async function signOutAdmin(): Promise<void> {
-  const session = getAdminSession();
-  if (isRemote && session?.access_token && session.access_token !== "local-demo-token") {
-    await fetch(`${SUPABASE_URL}/auth/v1/logout`, {
-      method: "POST",
-      headers: {
-        apikey: SUPABASE_KEY as string,
-        Authorization: `Bearer ${session.access_token}`,
-      },
-    }).catch(() => {});
-  }
-  setAdminSession(null);
-}
-
-/* ---------------- Remote (Supabase REST) ---------------- */
-const headers = (bearerToken?: string): Record<string, string> => {
-  const h: Record<string, string> = {
-    apikey: SUPABASE_KEY as string,
-    "Content-Type": "application/json",
-  };
-  if (bearerToken) {
-    h.Authorization = `Bearer ${bearerToken}`;
-  } else if (SUPABASE_KEY && SUPABASE_KEY.startsWith("eyJ")) {
-    h.Authorization = `Bearer ${SUPABASE_KEY}`;
-  }
-  return h;
-};
-
+    setAdminSession(
 interface Row {
   id: string;
   full_name: string;
@@ -163,7 +110,7 @@ function seed(): Booking[] {
   const mk = (offset: number) => {
     const d = new Date(base);
     d.setDate(d.getDate() + offset);
-    if (d.getDay() === 5) d.setDate(d.getDate() + 1); // skip Friday
+    if (d.getDay() === 5) d.setDate(d.getDate() + 1);
     return todayISO(d);
   };
   const now = new Date().toISOString();
@@ -186,6 +133,7 @@ function readLocal(): Booking[] {
   writeLocal(s);
   return s;
 }
+
 function writeLocal(list: Booking[]) {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify(list));
@@ -227,12 +175,10 @@ export async function listBookings(): Promise<Booking[]> {
 export async function listAdminBookings(): Promise<Booking[]> {
   const session = getAdminSession();
   if (isRemote && session?.access_token && session.access_token !== "local-demo-token") {
-    const rows = await remote<Row[]>(
-      `?select=id,full_name,phone,service,appointment_date,` +
-`time_slot,notes,status,created_at&order=appointment_date.asc,time_slot.asc`,
-      { method: "GET" },
-      session.access_token
-    );
+    const query =
+      "?select=id,full_name,phone,service,appointment_date," +
+      "time_slot,notes,status,created_at&order=appointment_date.asc,time_slot.asc";
+    const rows = await remote<Row[]>(query, { method: "GET" }, session.access_token);
     return (rows || []).map(fromRow);
   }
   return readLocal().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
