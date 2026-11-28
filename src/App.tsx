@@ -1,11 +1,26 @@
-import { useEffect, useState } from "react";
-import Header from "./components/Header";
-import Hero from "./components/Hero";
-import Services from "./components/Services";
-import Info from "./components/Info";
-import BookingSection from "./components/BookingSection";
-import Footer from "./components/Footer";
-import AdminPanel from "./components/AdminPanel";
+import { useEffect, useState, type ComponentType } from "react";
+import * as HeaderMod from "./components/Header";
+import * as HeroMod from "./components/Hero";
+import * as ServicesMod from "./components/Services";
+import * as InfoMod from "./components/Info";
+import * as BookingMod from "./components/BookingSection";
+import * as FooterMod from "./components/Footer";
+import * as AdminMod from "./components/AdminPanel";
+
+type AnyComp = ComponentType<Record<string, unknown>>;
+
+function pickComp(mod: unknown, namedKey: string): AnyComp | undefined {
+  const m = mod as Record<string, unknown>;
+  return (m.default as AnyComp | undefined) || (m[namedKey] as AnyComp | undefined);
+}
+
+const Header = pickComp(HeaderMod, "Header");
+const Hero = pickComp(HeroMod, "Hero");
+const Services = pickComp(ServicesMod, "Services");
+const Info = pickComp(InfoMod, "Info");
+const BookingSection = pickComp(BookingMod, "BookingSection");
+const Footer = pickComp(FooterMod, "Footer");
+const AdminPanel = pickComp(AdminMod, "AdminPanel");
 
 function checkIsAdminRoute() {
   if (typeof window === "undefined") return false;
@@ -28,20 +43,20 @@ export function App() {
     };
   }, []);
 
-  if (isAdmin) {
+  if (isAdmin && AdminPanel) {
     return <AdminPanel />;
   }
 
   return (
     <div dir="rtl" className="min-h-screen bg-white text-slate-900">
-      <Header />
+      {Header && <Header />}
       <main>
-        <Hero />
-        <Services />
-        <Info />
-        <BookingSection />
+        {Hero && <Hero />}
+        {Services && <Services />}
+        {Info && <Info />}
+        {BookingSection && <BookingSection />}
       </main>
-      <Footer />
+      {Footer && <Footer />}
     </div>
   );
 }
