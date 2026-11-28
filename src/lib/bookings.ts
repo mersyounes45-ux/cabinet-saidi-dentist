@@ -228,7 +228,8 @@ export async function listAdminBookings(): Promise<Booking[]> {
   const session = getAdminSession();
   if (isRemote && session?.access_token && session.access_token !== "local-demo-token") {
     const rows = await remote<Row[]>(
-      "?select=id,full_name,phone,service,appointment_date,time_slot,notes,status,created_at&order=appointment_date.asc,time_slot.asc",
+      `?select=id,full_name,phone,service,appointment_date,` +
+`time_slot,notes,status,created_at&order=appointment_date.asc,time_slot.asc`,
       { method: "GET" },
       session.access_token
     );
