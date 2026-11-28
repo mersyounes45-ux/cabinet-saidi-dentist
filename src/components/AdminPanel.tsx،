@@ -1,245 +1,57 @@
 import { useEffect, useState } from "react";
-import {
-  deleteBooking,
-  getAdminSession,
-  listAdminBookings,
-  signInAdmin,
-  signOutAdmin,
-  updateStatus,
-  type AdminSession,
-  type Booking,
-} from "../lib/bookings";
+import { LangProvider } from "./lang";
+import type { ServiceId } from "./i18n";
+import { useBookings } from "./lib/useBookings";
+import { Header } from "./components/Header";
+import { Hero } from "./components/Hero";
+import { Services } from "./components/Services";
+import { BookingSection } from "./components/BookingSection";
+import { Info } from "./components/Info";
+import { Footer } from "./components/Footer";
+import { AdminPanel } from "./components/AdminPanel";
 
-export function AdminPanel() {
-  const [session, setSession] = useState<AdminSession | null>(() => getAdminSession());
-  const [email, setEmail] = useState(() => session?.email || "");
-  const [password, setPassword] = useState("");
-  const [authError, setAuthError] = useState("");
-  const [authLoading, setAuthLoading] = useState(false);
+function checkIsAdmin(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return params.get("admin") === "1" || window.location.hash === "#admin";
+}
 
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState("");
-
-  async function loadBookings() {
-    setLoading(true);
-    setErrorMsg("");
-    try {
-      const rows = await listAdminBookings();
-      setBookings(rows);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to load bookings");
-    } finally {
-      setLoading(false);
-    }
-  }
+function Page() {
+  const api = useBookings();
+  const [preset, setPreset] = useState<ServiceId | null>(null);
+  const [isAdmin, setIsAdmin] = useState<boolean>(checkIsAdmin);
 
   useEffect(() => {
-    if (session) {
-      loadBookings();
-    }
-  }, [session]);
+    const onNav = () => setIsAdmin(checkIsAdmin());
+    window.addEventListener("popstate", onNav);
+    window.addEventListener("hashchange", onNav);
+    return () => {
+      window.removeEventListener("popstate", onNav);
+      window.removeEventListener("hashchange", onNav);
+    };
+  }, []);
 
-  async function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setAuthError("");
-    setAuthLoading(true);
-    try {
-      const s = await signInAdmin(email.trim(), password);
-      setSession(s);
-      setPassword("");
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "خطأ في تسجيل الدخول");
-    } finally {
-      setAuthLoading(false);
-    }
-  }
-
-  async function handleLogout() {
-    await signOutAdmin();
-    setSession(null);
-    setBookings([]);
-  }
-
-  async function handleConfirm(id: string) {
-    setBusyId(id);
-    setErrorMsg("");
-    try {
-      await updateStatus(id, "confirmed");
-      setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, status: "confirmed" } : b)));
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "تعذر تأكيد الحجز");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleDelete(id: string) {
-    setBusyId(id);
-    setErrorMsg("");
-    try {
-      await deleteBooking(id);
-      setBookings((prev) => prev.filter((b) => b.id !== id));
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "تعذر حذف الحجز");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  if (!session) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-12" dir="rtl">
-        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-lg ring-1 ring-slate-200 sm:p-8">
-          <h1 className="text-xl font-bold text-slate-900">دخول إدارة العيادة</h1>
-          <p className="mt-1 text-sm text-slate-500">سجّل الدخول بحساب الطبيب لعرض وإدارة الحجوزات.</p>
-
-          <form onSubmit={handleLogin} className="mt-6 space-y-4">
-            <div>
-              <label className="block text-sm font-semibold text-slate-700">البريد الإلكتروني</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="doctor@example.com"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-teal-600"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-slate-700">كلمة المرور</label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-teal-600"
-              />
-            </div>
-
-            {authError && <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">{authError}</p>}
-
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full rounded-xl bg-teal-600 py-2.5 text-sm font-bold text-white transition hover:bg-teal-700 disabled:opacity-50"
-            >
-              {authLoading ? "جاري الدخول..." : "تسجيل الدخول"}
-            </button>
-          </form>
-        </div>
-      </div>
-    );
+  if (isAdmin) {
+    return <AdminPanel />;
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6" dir="rtl">
-      <div className="mx-auto max-w-6xl">
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">إدارة حجوزات العيادة</h1>
-            <p className="text-xs text-slate-500">الحساب: {session.email}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={loadBookings}
-              disabled={loading}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              {loading ? "تحديث..." : "تحديث القائمة"}
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-900"
-            >
-              تسجيل الخروج
-            </button>
-          </div>
-        </div>
+    <>
+      <Header />
+      <main id="main">
+        <Hero />
+        <Services onPick={setPreset} />
+        <BookingSection api={api} presetService={preset} onPresetConsumed={() => setPreset(null)} />
+        <Info />
+      </main>
+      <Footer />
+    </>
+  );
+}
 
-        {errorMsg && (
-          <div className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200">
-            {errorMsg}
-          </div>
-        )}
-
-        <div className="mt-6 overflow-x-auto rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
-          <table className="w-full min-w-[760px] text-right text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-bold text-slate-600">
-              <tr>
-                <th className="px-4 py-3.5">المريض</th>
-                <th className="px-4 py-3.5">الهاتف</th>
-                <th className="px-4 py-3.5">الخدمة</th>
-                <th className="px-4 py-3.5">التاريخ</th>
-                <th className="px-4 py-3.5">الوقت</th>
-                <th className="px-4 py-3.5">ملاحظات</th>
-                <th className="px-4 py-3.5">الحالة</th>
-                <th className="px-4 py-3.5">إجراءات</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {bookings.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
-                    {loading ? "جاري تحميل الحجوزات..." : "لا توجد حجوزات حالياً."}
-                  </td>
-                </tr>
-              ) : (
-                bookings.map((b) => (
-                  <tr key={b.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-semibold text-slate-900">{b.name}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-700" dir="ltr">
-                      {b.phone}
-                    </td>
-                    <td className="px-4 py-3 text-slate-700">{b.service}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-700">{b.date}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-700">{b.time}</td>
-                    <td className="max-w-[200px] truncate px-4 py-3 text-xs text-slate-500">{b.notes || "—"}</td>
-                    <td className="px-4 py-3">
-                      {b.status === "confirmed" ? (
-                        <span className="inline-flex rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800">
-                          مؤكد
-                        </span>
-                      ) : (
-                        <span className="inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">
-                          قيد الانتظار
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        {b.status !== "confirmed" && (
-                          <button
-                            type="button"
-                            disabled={busyId === b.id}
-                            onClick={() => handleConfirm(b.id)}
-                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
-                          >
-                            تأكيد
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={busyId === b.id}
-                          onClick={() => handleDelete(b.id)}
-                          className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
-                        >
-                          حذف
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
+export default function App() {
+  return (
+    <LangProvider>
+      <Page />
+    </LangProvider>
   );
 }
