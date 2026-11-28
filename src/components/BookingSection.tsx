@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { supabase } from "../lib/supabase";
+import { createClient } from "@supabase/supabase-js";
+
+const supabaseUrl =
+  (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_SUPABASE_URL || "";
+const supabaseAnonKey =
+  (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_SUPABASE_ANON_KEY || "";
+
+const supabase =
+  supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl, supabaseAnonKey) : null;
 
 export function BookingSection() {
   const [fullName, setFullName] = useState("");
@@ -18,6 +26,11 @@ export function BookingSection() {
 
     if (!fullName.trim() || !phone.trim() || !preferredDate) {
       setErrorMsg("يرجى ملء الاسم الكامل ورقم الهاتف وتاريخ الموعد.");
+      return;
+    }
+
+    if (!supabase) {
+      setErrorMsg("إعدادات قاعدة البيانات غير مكتملة حالياً.");
       return;
     }
 
