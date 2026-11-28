@@ -25,17 +25,98 @@ const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.
 const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 const TABLE = (import.meta.env.VITE_SUPABASE_TABLE as string | undefined) || "appointments";
 const LS_KEY = "dr-saidi-appointments-v1";
+const ADMIN_SESSION_KEY = "dr-saidi-admin-session-v1";
 
 export const isRemote = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
+export interface AdminSession {
+  access_token: string;
+  refresh_token?: string;
+  email?: string;
+  expires_at?: number;
+}
+
+export function getAdminSession(): AdminSession | null {
+  try {
+    const raw = localStorage.getItem(ADMIN_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AdminSession;
+    if (!parsed?.access_token) return null;
+    if (parsed.expires_at && Date.now() / 1000 > parsed.expires_at - 30) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function setAdminSession(session: AdminSession | null) {
+  try {
+    if (session) {
+      localStorage.setItem(ADMIN_SESSION_KEY, JSON.stringify(session));
+    } else {
+      localStorage.removeItem(ADMIN_SESSION_KEY);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function signInAdmin(email: string, password: string): Promise<AdminSession> {
+  if (!isRemote) {
+    const demoSession: AdminSession = { access_token: "local-demo-token", email };
+    setAdminSession(demoSession);
+    return demoSession;
+  }
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_KEY as string,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(errText || "Invalid login credentials");
+  }
+  const data = await res.json();
+  const session: AdminSession = {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    email: data.user?.email ?? email,
+    expires_at: data.expires_at,
+  };
+  setAdminSession(session);
+  return session;
+}
+
+export async function signOutAdmin(): Promise<void> {
+  const session = getAdminSession();
+  if (isRemote && session?.access_token && session.access_token !== "local-demo-token") {
+    await fetch(`${SUPABASE_URL}/auth/v1/logout`, {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_KEY as string,
+        Authorization: `Bearer ${session.access_token}`,
+      },
+    }).catch(() => {});
+  }
+  setAdminSession(null);
+}
+
 /* ---------------- Remote (Supabase REST) ---------------- */
-const headers = (): Record<string, string> => {
+const headers = (bearerToken?: string): Record<string, string> => {
   const h: Record<string, string> = {
     apikey: SUPABASE_KEY as string,
     "Content-Type": "application/json",
   };
-  // Legacy anon keys are JWTs (start with "eyJ"). New "sb_publishable_" keys must not be sent as Bearer.
-  if (SUPABASE_KEY && SUPABASE_KEY.startsWith("eyJ")) h.Authorization = `Bearer ${SUPABASE_KEY}`;
+  if (bearerToken) {
+    h.Authorization = `Bearer ${bearerToken}`;
+  } else if (SUPABASE_KEY && SUPABASE_KEY.startsWith("eyJ")) {
+    h.Authorization = `Bearer ${SUPABASE_KEY}`;
+  }
   return h;
 };
 
@@ -63,10 +144,10 @@ const fromRow = (r: Row): Booking => ({
   createdAt: r.created_at ?? new Date().toISOString(),
 });
 
-async function remote<T>(path: string, init?: RequestInit): Promise<T> {
+async function remote<T>(path: string, init?: RequestInit, token?: string): Promise<T> {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${TABLE}${path}`, {
     ...init,
-    headers: { ...headers(), ...((init?.headers as Record<string, string>) || {}) },
+    headers: { ...headers(token), ...((init?.headers as Record<string, string>) || {}) },
   });
   if (!res.ok) {
     const msg = await res.text().catch(() => "");
@@ -117,7 +198,6 @@ function writeLocal(list: Booking[]) {
 export async function listBookings(): Promise<Booking[]> {
   if (isRemote) {
     try {
-      // Only taken date/time pairs (no patient data) via a secure DB function.
       const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_taken_slots`, {
         method: "POST",
         headers: headers(),
@@ -144,63 +224,8 @@ export async function listBookings(): Promise<Booking[]> {
   return readLocal().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 }
 
-export async function createBooking(data: NewBooking): Promise<Booking> {
-  if (isRemote) {
-    const id = crypto.randomUUID();
-    const createdAt = new Date().toISOString();
-    // return=minimal: no read-back needed, so an INSERT-only policy is enough.
-    // The table always stores the service name in French, whatever language the visitor used.
-    const serviceFr = dictionaries.fr.services.items[data.service as ServiceId]?.title ?? data.service;
-    try {
-      await remote<void>("", {
-        method: "POST",
-        headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({
-          id,
-          full_name: data.name,
-          phone: data.phone,
-          service: serviceFr,
-          appointment_date: data.date,
-          time_slot: data.time,
-          notes: data.notes || null,
-          status: "pending",
-          created_at: createdAt,
-        }),
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "";
-      // 409 / 23505 = unique constraint: someone already booked this date + time.
-      if (msg.includes("409") || msg.includes("23505")) throw new Error("SLOT_TAKEN");
-      throw err;
-    }
-    return { ...data, id, status: "pending", createdAt };
-  }
-  const b: Booking = {
-    ...data,
-    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    status: "pending",
-    createdAt: new Date().toISOString(),
-  };
-  writeLocal([...readLocal(), b]);
-  return b;
-}
-
-export async function updateStatus(id: string, status: BookingStatus): Promise<void> {
-  if (isRemote && !id.startsWith("local-") && !id.startsWith("demo-")) {
-    await remote(`?id=eq.${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status }) });
-    return;
-  }
-  writeLocal(readLocal().map((b) => (b.id === id ? { ...b, status } : b)));
-}
-
-export async function deleteBooking(id: string): Promise<void> {
-  if (isRemote && !id.startsWith("local-") && !id.startsWith("demo-")) {
-    await remote(`?id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
-    return;
-  }
-  writeLocal(readLocal().filter((b) => b.id !== id));
-}
-
-export function resetDemo() {
-  writeLocal(seed());
-}
+export async function listAdminBookings(): Promise<Booking[]> {
+  const session = getAdminSession();
+  if (isRemote && session?.access_token && session.access_token !== "local-demo-token") {
+    const rows = await remote<Row[]>(
+      "?select=id,full_name,phone,
