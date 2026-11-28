@@ -16,9 +16,12 @@ export function useBookings() {
 
   const add = useCallback(
     async (data: NewBooking) => {
-      const b = await createBooking(data);
-      await refresh();
-      return b;
+      try {
+        return await createBooking(data);
+      } finally {
+        // Refresh even on failure so a slot taken by someone else shows up as "taken".
+        await refresh();
+      }
     },
     [refresh]
   );

@@ -3,6 +3,7 @@
  * Table columns: id, full_name, phone, service, appointment_date, time_slot, notes, status, created_at
  */
 import { todayISO } from "./schedule";
+import { dictionaries, type ServiceId } from "../i18n";
 
 export type BookingStatus = "pending" | "confirmed";
 
@@ -116,8 +117,25 @@ function writeLocal(list: Booking[]) {
 export async function listBookings(): Promise<Booking[]> {
   if (isRemote) {
     try {
-      const rows = await remote<Row[]>("?select=*&order=created_at.desc");
-      return (rows || []).map(fromRow);
+      // Only taken date/time pairs (no patient data) via a secure DB function.
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_taken_slots`, {
+        method: "POST",
+        headers: headers(),
+        body: "{}",
+      });
+      if (!res.ok) throw new Error(`Supabase ${res.status}`);
+      const rows = (await res.json()) as { appointment_date: string; time_slot: string }[];
+      return (rows || []).map((r) => ({
+        id: `slot-${r.appointment_date}-${r.time_slot}`,
+        name: "—",
+        phone: "",
+        service: "",
+        date: r.appointment_date,
+        time: (r.time_slot || "").slice(0, 5),
+        notes: "",
+        status: "confirmed" as BookingStatus,
+        createdAt: "",
+      }));
     } catch (e) {
       console.warn("Supabase unavailable.", e);
       return [];
@@ -131,21 +149,30 @@ export async function createBooking(data: NewBooking): Promise<Booking> {
     const id = crypto.randomUUID();
     const createdAt = new Date().toISOString();
     // return=minimal: no read-back needed, so an INSERT-only policy is enough.
-    await remote<void>("", {
-      method: "POST",
-      headers: { Prefer: "return=minimal" },
-      body: JSON.stringify({
-        id,
-        full_name: data.name,
-        phone: data.phone,
-        service: data.service,
-        appointment_date: data.date,
-        time_slot: data.time,
-        notes: data.notes || null,
-        status: "pending",
-        created_at: createdAt,
-      }),
-    });
+    // The table always stores the service name in French, whatever language the visitor used.
+    const serviceFr = dictionaries.fr.services.items[data.service as ServiceId]?.title ?? data.service;
+    try {
+      await remote<void>("", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          id,
+          full_name: data.name,
+          phone: data.phone,
+          service: serviceFr,
+          appointment_date: data.date,
+          time_slot: data.time,
+          notes: data.notes || null,
+          status: "pending",
+          created_at: createdAt,
+        }),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      // 409 / 23505 = unique constraint: someone already booked this date + time.
+      if (msg.includes("409") || msg.includes("23505")) throw new Error("SLOT_TAKEN");
+      throw err;
+    }
     return { ...data, id, status: "pending", createdAt };
   }
   const b: Booking = {
