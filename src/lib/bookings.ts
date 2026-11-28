@@ -228,4 +228,79 @@ export async function listAdminBookings(): Promise<Booking[]> {
   const session = getAdminSession();
   if (isRemote && session?.access_token && session.access_token !== "local-demo-token") {
     const rows = await remote<Row[]>(
-      "?select=id,full_name,phone,
+      "?select=id,full_name,phone,service,appointment_date,time_slot,notes,status,created_at&order=appointment_date.asc,time_slot.asc",
+      { method: "GET" },
+      session.access_token
+    );
+    return (rows || []).map(fromRow);
+  }
+  return readLocal().sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+}
+
+export async function createBooking(data: NewBooking): Promise<Booking> {
+  if (isRemote) {
+    const id = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+    const serviceFr = dictionaries.fr.services.items[data.service as ServiceId]?.title ?? data.service;
+    try {
+      await remote<void>("", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({
+          id,
+          full_name: data.name,
+          phone: data.phone,
+          service: serviceFr,
+          appointment_date: data.date,
+          time_slot: data.time,
+          notes: data.notes || null,
+          status: "pending",
+          created_at: createdAt,
+        }),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.includes("409") || msg.includes("23505")) throw new Error("SLOT_TAKEN");
+      throw err;
+    }
+    return { ...data, id, status: "pending", createdAt };
+  }
+  const b: Booking = {
+    ...data,
+    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    status: "pending",
+    createdAt: new Date().toISOString(),
+  };
+  writeLocal([...readLocal(), b]);
+  return b;
+}
+
+export async function updateStatus(id: string, status: BookingStatus): Promise<void> {
+  const session = getAdminSession();
+  if (isRemote && !id.startsWith("local-") && !id.startsWith("demo-")) {
+    await remote(
+      `?id=eq.${encodeURIComponent(id)}`,
+      { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status }) },
+      session?.access_token
+    );
+    return;
+  }
+  writeLocal(readLocal().map((b) => (b.id === id ? { ...b, status } : b)));
+}
+
+export async function deleteBooking(id: string): Promise<void> {
+  const session = getAdminSession();
+  if (isRemote && !id.startsWith("local-") && !id.startsWith("demo-")) {
+    await remote(
+      `?id=eq.${encodeURIComponent(id)}`,
+      { method: "DELETE", headers: { Prefer: "return=minimal" } },
+      session?.access_token
+    );
+    return;
+  }
+  writeLocal(readLocal().filter((b) => b.id !== id));
+}
+
+export function resetDemo() {
+  writeLocal(seed());
+}
