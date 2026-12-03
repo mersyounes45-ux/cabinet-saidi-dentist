@@ -11,20 +11,77 @@ import {
   deleteBooking,
 } from "../lib/bookings";
 
-const STATUS_LABELS: Record<BookingStatus, { label: string; className: string }> = {
+const STATUS_META: Record<string, { normalized: BookingStatus; label: string; className: string }> = {
   pending: {
+    normalized: "pending",
+    label: "قيد الانتظار",
+    className: "bg-amber-100 text-amber-800 border-amber-200",
+  },
+  "en attente": {
+    normalized: "pending",
     label: "قيد الانتظار",
     className: "bg-amber-100 text-amber-800 border-amber-200",
   },
   confirmed: {
+    normalized: "confirmed",
+    label: "مؤكد",
+    className: "bg-emerald-100 text-emerald-800 border-emerald-200",
+  },
+  confirmé: {
+    normalized: "confirmed",
     label: "مؤكد",
     className: "bg-emerald-100 text-emerald-800 border-emerald-200",
   },
   cancelled: {
+    normalized: "cancelled",
+    label: "ملغي",
+    className: "bg-rose-100 text-rose-800 border-rose-200",
+  },
+  annulé: {
+    normalized: "cancelled",
     label: "ملغي",
     className: "bg-rose-100 text-rose-800 border-rose-200",
   },
 };
+
+function getStatusInfo(rawStatus: unknown) {
+  const key = String(rawStatus ?? "pending").trim().toLowerCase();
+  return (
+    STATUS_META[key] ?? {
+      normalized: "pending" as BookingStatus,
+      label: String(rawStatus || "قيد الانتظار"),
+      className: "bg-slate-100 text-slate-700 border-slate-200",
+    }
+  );
+}
+
+type BookingRowView = {
+  id: string;
+  fullName: string;
+  phone: string;
+  service: string;
+  appointmentDate: string;
+  timeSlot: string;
+  notes: string;
+  rawStatus: string;
+  normalizedStatus: BookingStatus;
+};
+
+function normalizeBooking(item: Booking): BookingRowView {
+  const rec = item as unknown as Record<string, unknown>;
+  const statusInfo = getStatusInfo(rec.status);
+  return {
+    id: String(rec.id ?? ""),
+    fullName: String(rec.full_name ?? rec.name ?? "—"),
+    phone: String(rec.phone ?? "—"),
+    service: String(rec.service ?? "—"),
+    appointmentDate: String(rec.appointment_date ?? rec.preferred_date ?? rec.date ?? "—"),
+    timeSlot: String(rec.time_slot ?? rec.preferred_time ?? rec.time ?? "—"),
+    notes: String(rec.notes ?? ""),
+    rawStatus: String(rec.status ?? "En attente"),
+    normalizedStatus: statusInfo.normalized,
+  };
+}
 
 export function AdminPanel() {
   const [session, setSession] = useState<AdminSession | null>(() => getAdminSession());
@@ -45,7 +102,7 @@ export function AdminPanel() {
     setError(null);
     try {
       const data = await listBookings(currentSession?.access_token);
-      setBookings(data);
+      setBookings(Array.isArray(data) ? data : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر جلب الحجوزات.");
     } finally {
@@ -85,7 +142,13 @@ export function AdminPanel() {
     setError(null);
     try {
       const updated = await updateBookingStatus(id, status, session?.access_token);
-      setBookings((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      setBookings((prev) =>
+        prev.map((item) => {
+          const itemId = String((item as unknown as Record<string, unknown>).id ?? "");
+          return itemId === id ? (updated ?? item) : item;
+        })
+      );
+      await loadBookings(session);
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر تحديث الحالة.");
     } finally {
@@ -98,7 +161,9 @@ export function AdminPanel() {
     setError(null);
     try {
       await deleteBooking(id, session?.access_token);
-      setBookings((prev) => prev.filter((item) => item.id !== id));
+      setBookings((prev) =>
+        prev.filter((item) => String((item as unknown as Record<string, unknown>).id ?? "") !== id)
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر حذف الحجز.");
     } finally {
@@ -106,28 +171,32 @@ export function AdminPanel() {
     }
   };
 
+  const normalizedRows = useMemo(() => bookings.map(normalizeBooking), [bookings]);
+
   const stats = useMemo(() => {
     return {
-      total: bookings.length,
-      pending: bookings.filter((b) => b.status === "pending").length,
-      confirmed: bookings.filter((b) => b.status === "confirmed").length,
-      cancelled: bookings.filter((b) => b.status === "cancelled").length,
+      total: normalizedRows.length,
+      pending: normalizedRows.filter((b) => b.normalizedStatus === "pending").length,
+      confirmed: normalizedRows.filter((b) => b.normalizedStatus === "confirmed").length,
+      cancelled: normalizedRows.filter((b) => b.normalizedStatus === "cancelled").length,
     };
-  }, [bookings]);
+  }, [normalizedRows]);
 
   const filteredBookings = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return bookings.filter((b) => {
-      const matchesStatus = filter === "all" || b.status === filter;
+    return normalizedRows.filter((b) => {
+      const matchesStatus = filter === "all" || b.normalizedStatus === filter;
       const matchesQuery =
         !q ||
-        b.name.toLowerCase().includes(q) ||
+        b.fullName.toLowerCase().includes(q) ||
         b.phone.toLowerCase().includes(q) ||
         b.service.toLowerCase().includes(q) ||
-        (b.notes || "").toLowerCase().includes(q);
+        b.appointmentDate.toLowerCase().includes(q) ||
+        b.timeSlot.toLowerCase().includes(q) ||
+        b.notes.toLowerCase().includes(q);
       return matchesStatus && matchesQuery;
     });
-  }, [bookings, filter, search]);
+  }, [normalizedRows, filter, search]);
 
   if (!session) {
     return (
@@ -261,7 +330,7 @@ export function AdminPanel() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="بحث بالاسم، الهاتف، أو الخدمة..."
+            placeholder="بحث بالاسم، الهاتف، التاريخ، الفترة، أو الخدمة..."
             className="w-full md:w-72 rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
           />
         </div>
@@ -273,7 +342,7 @@ export function AdminPanel() {
         )}
 
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          {loading && bookings.length === 0 ? (
+          {loading && normalizedRows.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">جاري تحميل الحجوزات...</div>
           ) : filteredBookings.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">لا توجد حجوزات مطابقة.</div>
@@ -285,19 +354,19 @@ export function AdminPanel() {
                     <th className="py-3 px-4">المريض</th>
                     <th className="py-3 px-4">الهاتف</th>
                     <th className="py-3 px-4">الخدمة</th>
-                    <th className="py-3 px-4">الموعد</th>
+                    <th className="py-3 px-4">الموعد والفترة</th>
                     <th className="py-3 px-4">الحالة</th>
                     <th className="py-3 px-4">إجراءات</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {filteredBookings.map((booking) => {
-                    const badge = STATUS_LABELS[booking.status];
+                    const badge = getStatusInfo(booking.rawStatus);
                     const isBusy = busyId === booking.id;
                     return (
-                      <tr key={booking.id} className="hover:bg-slate-50/70">
+                      <tr key={booking.id || `${booking.phone}-${booking.appointmentDate}`} className="hover:bg-slate-50/70">
                         <td className="py-3 px-4 font-medium">
-                          <div>{booking.name}</div>
+                          <div>{booking.fullName}</div>
                           {booking.notes && (
                             <div className="text-xs text-slate-500 mt-0.5">{booking.notes}</div>
                           )}
@@ -305,7 +374,7 @@ export function AdminPanel() {
                         <td className="py-3 px-4 whitespace-nowrap">{booking.phone}</td>
                         <td className="py-3 px-4 whitespace-nowrap">{booking.service}</td>
                         <td className="py-3 px-4 whitespace-nowrap">
-                          {booking.date} — {booking.time}
+                          {booking.appointmentDate} — {booking.timeSlot}
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           <span
@@ -318,7 +387,7 @@ export function AdminPanel() {
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              disabled={isBusy || booking.status === "confirmed"}
+                              disabled={isBusy || booking.normalizedStatus === "confirmed"}
                               onClick={() => handleStatusChange(booking.id, "confirmed")}
                               className="rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white px-2.5 py-1 text-xs font-medium"
                             >
@@ -326,7 +395,7 @@ export function AdminPanel() {
                             </button>
                             <button
                               type="button"
-                              disabled={isBusy || booking.status === "cancelled"}
+                              disabled={isBusy || booking.normalizedStatus === "cancelled"}
                               onClick={() => handleStatusChange(booking.id, "cancelled")}
                               className="rounded-md bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white px-2.5 py-1 text-xs font-medium"
                             >
