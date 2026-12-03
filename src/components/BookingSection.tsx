@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext, createContext } from "react";
+import { useState } from "react";
 
 const supabaseUrl =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_SUPABASE_URL || "";
@@ -7,21 +7,18 @@ const supabaseAnonKey =
 
 type LangCode = "fr" | "ar";
 
-interface LangContextValue {
-  lang?: LangCode;
-  language?: LangCode;
-  locale?: LangCode;
-}
-
-const FallbackLangContext = createContext<LangContextValue>({});
-
+// فترتان فقط: صباحية (08:30 - 12:00) ومسائية (13:00 - 17:00) بدون منع حجز الآخرين
 const TIME_SLOTS = [
-  { value: "08:30 - 09:30", ar: "08:30 - 09:30 (الفترة الصباحية)", fr: "08h30 - 09h30 (Matin)" },
-  { value: "09:30 - 10:30", ar: "09:30 - 10:30 (الفترة الصباحية)", fr: "09h30 - 10h30 (Matin)" },
-  { value: "10:30 - 12:00", ar: "10:30 - 12:00 (الفترة الصباحية)", fr: "10h30 - 12h00 (Matin)" },
-  { value: "13:30 - 14:45", ar: "13:30 - 14:45 (الفترة المسائية)", fr: "13h30 - 14h45 (Après-midi)" },
-  { value: "14:45 - 16:00", ar: "14:45 - 16:00 (الفترة المسائية)", fr: "14h45 - 16h00 (Après-midi)" },
-  { value: "16:00 - 17:00", ar: "16:00 - 17:00 (الفترة المسائية)", fr: "16h00 - 17h00 (Après-midi)" },
+  {
+    value: "08:30 - 12:00",
+    ar: "الفترة الصباحية (08:30 - 12:00)",
+    fr: "Matin (08h30 - 12h00)",
+  },
+  {
+    value: "13:00 - 17:00",
+    ar: "الفترة المسائية (13:00 - 17:00)",
+    fr: "Après-midi (13h00 - 17h00)",
+  },
 ];
 
 const SERVICES = [
@@ -36,189 +33,67 @@ const TEXTS = {
   fr: {
     title: "Prendre rendez-vous au cabinet",
     subtitle:
-      "Choisissez la date et le créneau souhaités ; notre secrétariat confirmera votre rendez-vous selon les disponibilités du praticien.",
-    hoursHint: "Matin : 08h30–12h00 · Après-midi : 13h30–17h00",
+      "Choisissez la date et la période souhaitées ; notre secrétariat confirmera votre rendez-vous selon les disponibilités.",
+    hoursHint: "Matin : 08h30–12h00 · Après-midi : 13h00–17h00",
     fullName: "Nom complet",
     fullNamePlaceholder: "Ex. : Youssef Benali",
     phone: "Numéro de téléphone",
     phonePlaceholder: "0550 00 00 00",
     preferredDate: "Date souhaitée",
-    timeSlot: "Créneau horaire",
-    chooseSlot: "Choisir un créneau",
-    checkingSlots: "Vérification des créneaux...",
-    bookedBadge: "Déjà réservé",
-    alreadyBookedWarning:
-      "Ce créneau est déjà réservé à cette date. Veuillez choisir un autre horaire.",
+    timeSlot: "Période souhaitée",
+    chooseSlot: "Choisir une période",
     service: "Type de soin / Service",
     notes: "Remarques (facultatif)",
     notesPlaceholder: "Précisez le motif de la visite ou toute information utile...",
     submit: "Confirmer la demande",
     submitting: "Envoi en cours...",
     missingFields:
-      "Veuillez renseigner le nom complet, le téléphone, la date souhaitée et le créneau horaire.",
+      "Veuillez renseigner le nom complet, le téléphone, la date souhaitée et la période.",
     missingDb: "Configuration de la base de données incomplète.",
     success:
-      "Votre demande a bien été enregistrée. Notre équipe vous contactera pour confirmer le créneau.",
+      "Votre demande a bien été enregistrée. Notre secrétariat vous contactera pour confirmer.",
     errorPrefix: "Envoi impossible pour le moment : ",
     unexpectedError: "Une erreur inattendue est survenue lors de l'envoi de la demande.",
   },
   ar: {
     title: "حجز موعد في العيادة",
     subtitle:
-      "اختر التاريخ والوقت المناسب؛ وسيقوم مكتب الاستقبال بتأكيد الموعد حسب جاهزية الطبيب والحالة.",
-    hoursHint: "الفترة الصباحية: 08:30–12:00 · الفترة المسائية: 13:30–17:00",
+      "اختر التاريخ والفترة المناسبة؛ وستقوم السكرتيرة بتأكيد الموعد وتنظيم العدد حسب جاهزية الطبيب.",
+    hoursHint: "الفترة الصباحية: 08:30–12:00 · الفترة المسائية: 13:00–17:00",
     fullName: "الاسم الكامل",
     fullNamePlaceholder: "مثال: يوسف بن علي",
     phone: "رقم الهاتف",
     phonePlaceholder: "0550 00 00 00",
     preferredDate: "التاريخ المفضل",
-    timeSlot: "الوقت / الفترة المفضلة",
-    chooseSlot: "اختر وقتاً مناسباً",
-    checkingSlots: "جاري التحقق من الأوقات...",
-    bookedBadge: "محجوز سابقاً",
-    alreadyBookedWarning: "هذا الوقت محجوز سابقاً في هذا التاريخ، يرجى اختيار وقت آخر.",
+    timeSlot: "الفترة المفضلة",
+    chooseSlot: "اختر الفترة",
     service: "نوع العلاج / الخدمة",
     notes: "ملاحظات إضافية (اختياري)",
     notesPlaceholder: "اذكر وصف الحالة أو أي ملاحظات تفيد الطبيب والسكرتيرة...",
     submit: "تأكيد طلب الموعد",
     submitting: "جاري إرسال الطلب...",
-    missingFields: "يرجى ملء الاسم الكامل ورقم الهاتف والتاريخ المفضل والوقت.",
+    missingFields: "يرجى ملء الاسم الكامل ورقم الهاتف والتاريخ المفضل والفترة.",
     missingDb: "إعدادات قاعدة البيانات غير مكتملة حالياً.",
-    success: "تم تسجيل طلب الموعد بنجاح، وسيتم التواصل معك لتأكيد الوقت المناسب.",
+    success: "تم تسجيل طلب الموعد بنجاح، وستقوم السكرتيرة بالتواصل معك لتأكيده.",
     errorPrefix: "تعذر إرسال طلب الحجز حالياً: ",
     unexpectedError: "حدث خطأ غير متوقع أثناء إرسال الطلب.",
   },
 };
 
-interface AppointmentRow {
-  preferred_time?: string | null;
-  notes?: string | null;
-  status?: string | null;
-}
-
-function extractBookedSlots(rows: AppointmentRow[]): string[] {
-  const booked = new Set<string>();
-  for (const row of rows) {
-    if (row.status === "cancelled") continue;
-
-    if (row.preferred_time && TIME_SLOTS.some((s) => s.value === row.preferred_time)) {
-      booked.add(row.preferred_time);
-    }
-
-    if (row.notes) {
-      for (const slot of TIME_SLOTS) {
-        if (row.notes.includes(slot.value)) {
-          booked.add(slot.value);
-        }
-      }
-    }
-  }
-  return Array.from(booked);
-}
-
 export function BookingSection() {
-  const ctx = useContext(FallbackLangContext);
-  const propOrContextLang: LangCode | undefined =
-    ctx.lang === "ar" || ctx.language === "ar" || ctx.locale === "ar"
-      ? "ar"
-      : ctx.lang === "fr" || ctx.language === "fr" || ctx.locale === "fr"
-      ? "fr"
-      : undefined;
-
-  const [lang, setLang] = useState<LangCode>(propOrContextLang ?? "ar");
+  const [lang, setLang] = useState<LangCode>("ar");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [service, setService] = useState(SERVICES[0].value);
   const [preferredDate, setPreferredDate] = useState("");
   const [timeSlot, setTimeSlot] = useState("");
-  const [bookedSlots, setBookedSlots] = useState<string[]>([]);
-  const [checkingSlots, setCheckingSlots] = useState(false);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
-  useEffect(() => {
-    if (propOrContextLang) {
-      setLang(propOrContextLang);
-      return;
-    }
-    const htmlLang = document.documentElement.lang?.toLowerCase();
-    const htmlDir = document.documentElement.dir?.toLowerCase();
-    if (htmlLang?.startsWith("ar") || htmlDir === "rtl") {
-      setLang("ar");
-    } else if (htmlLang?.startsWith("fr")) {
-      setLang("fr");
-    }
-  }, [propOrContextLang]);
-
-  useEffect(() => {
-    let active = true;
-
-    async function fetchBookedSlots() {
-      if (!preferredDate || !supabaseUrl || !supabaseAnonKey) {
-        if (active) {
-          setBookedSlots([]);
-          setCheckingSlots(false);
-        }
-        return;
-      }
-
-      setCheckingSlots(true);
-      try {
-        const base = supabaseUrl.replace(/\/$/, "");
-        const primaryUrl = `${base}/rest/v1/appointments?select=preferred_time,notes,status&preferred_date=eq.${encodeURIComponent(
-          preferredDate
-        )}`;
-
-        let res = await fetch(primaryUrl, {
-          headers: {
-            apikey: supabaseAnonKey,
-            Authorization: `Bearer ${supabaseAnonKey}`,
-          },
-        });
-
-        if (!res.ok && res.status >= 400 && res.status < 500) {
-          const fallbackUrl = `${base}/rest/v1/appointments?select=notes,status&preferred_date=eq.${encodeURIComponent(
-            preferredDate
-          )}`;
-          res = await fetch(fallbackUrl, {
-            headers: {
-              apikey: supabaseAnonKey,
-              Authorization: `Bearer ${supabaseAnonKey}`,
-            },
-          });
-        }
-
-        if (res.ok && active) {
-          const rows = (await res.json()) as AppointmentRow[];
-          const taken = extractBookedSlots(rows);
-          setBookedSlots(taken);
-          setTimeSlot((prev) => (prev && taken.includes(prev) ? "" : prev));
-        } else if (active) {
-          setBookedSlots([]);
-        }
-      } catch {
-        if (active) {
-          setBookedSlots([]);
-        }
-      } finally {
-        if (active) {
-          setCheckingSlots(false);
-        }
-      }
-    }
-
-    fetchBookedSlots();
-
-    return () => {
-      active = false;
-    };
-  }, [preferredDate]);
-
   const t = TEXTS[lang];
   const isRtl = lang === "ar";
-  const isSelectedSlotBooked = Boolean(timeSlot && bookedSlots.includes(timeSlot));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -230,17 +105,12 @@ export function BookingSection() {
       return;
     }
 
-    if (bookedSlots.includes(timeSlot)) {
-      setErrorMsg(t.alreadyBookedWarning);
-      return;
-    }
-
     if (!supabaseUrl || !supabaseAnonKey) {
       setErrorMsg(t.missingDb);
       return;
     }
 
-    const combinedNotes = [`Créneau/الوقت: ${timeSlot}`, notes.trim() || null]
+    const combinedNotes = [`Période/الفترة: ${timeSlot}`, notes.trim() || null]
       .filter(Boolean)
       .join(" | ");
 
@@ -287,7 +157,6 @@ export function BookingSection() {
         setErrorMsg(t.errorPrefix + (errText || res.statusText));
       } else {
         setSuccessMsg(t.success);
-        setBookedSlots((prev) => (prev.includes(timeSlot) ? prev : [...prev, timeSlot]));
         setFullName("");
         setPhone("");
         setPreferredDate("");
@@ -387,20 +256,13 @@ export function BookingSection() {
                   onChange={(e) => setTimeSlot(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
                 >
-                  <option value="">{checkingSlots ? t.checkingSlots : t.chooseSlot}</option>
-                  {TIME_SLOTS.map((slot) => {
-                    const isBooked = bookedSlots.includes(slot.value);
-                    const label = lang === "ar" ? slot.ar : slot.fr;
-                    return (
-                      <option key={slot.value} value={slot.value} disabled={isBooked}>
-                        {isBooked ? `${label} — ${t.bookedBadge}` : label}
-                      </option>
-                    );
-                  })}
+                  <option value="">{t.chooseSlot}</option>
+                  {TIME_SLOTS.map((slot) => (
+                    <option key={slot.value} value={slot.value}>
+                      {lang === "ar" ? slot.ar : slot.fr}
+                    </option>
+                  ))}
                 </select>
-                {isSelectedSlotBooked && (
-                  <p className="mt-1 text-xs text-amber-700">{t.alreadyBookedWarning}</p>
-                )}
               </div>
 
               <div>
@@ -448,7 +310,7 @@ export function BookingSection() {
 
             <button
               type="submit"
-              disabled={loading || isSelectedSlotBooked}
+              disabled={loading}
               className="w-full rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-semibold py-3 px-4 text-sm transition"
             >
               {loading ? t.submitting : t.submit}
