@@ -214,100 +214,34 @@ export function BookingSection() {
     }
 
     const serviceLabel = lang === "fr" ? selectedServiceObj.fr : selectedServiceObj.ar;
-    const periodLabel =
-      lang === "fr"
-        ? timeSlot === "08:30 - 12:00"
-          ? "Matin (08h30 - 12h00)"
-          : "Après-midi (13h00 - 17h00)"
-        : timeSlot === "08:30 - 12:00"
-        ? "الفترة الصباحية (08:30 - 12:00)"
-        : "الفترة المسائية (13:00 - 17:00)";
-
-    const combinedNotes = [
-      lang === "fr" ? `Date : ${preferredDate}` : `التاريخ: ${preferredDate}`,
-      lang === "fr" ? `Période : ${periodLabel}` : `الفترة: ${periodLabel}`,
-      notes.trim() || null,
-    ]
-      .filter(Boolean)
-      .join(" | ");
 
     setLoading(true);
     try {
       const endpoint = `${supabaseUrl.replace(/\/$/, "")}/rest/v1/appointments`;
-      const headers = {
-        "Content-Type": "application/json",
-        apikey: supabaseAnonKey,
-        Authorization: `Bearer ${supabaseAnonKey}`,
-        Prefer: "return=minimal",
+      const payload = {
+        full_name: fullName.trim(),
+        phone: phone.trim(),
+        service: serviceLabel,
+        appointment_date: preferredDate,
+        time_slot: timeSlot,
+        notes: notes.trim(),
+        status: "En attente",
       };
 
-      const candidatePayloads: Record<string, unknown>[] = [
-        {
-          full_name: fullName.trim(),
-          phone: phone.trim(),
-          service: serviceLabel,
-          preferred_date: preferredDate,
-          time_slot: timeSlot,
-          notes: combinedNotes,
-          status: "pending",
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${supabaseAnonKey}`,
+          Prefer: "return=minimal",
         },
-        {
-          full_name: fullName.trim(),
-          phone: phone.trim(),
-          service: serviceLabel,
-          preferred_date: preferredDate,
-          preferred_time: timeSlot,
-          notes: combinedNotes,
-          status: "pending",
-        },
-        {
-          full_name: fullName.trim(),
-          phone: phone.trim(),
-          service: serviceLabel,
-          preferred_date: preferredDate,
-          notes: combinedNotes,
-          status: "pending",
-        },
-        {
-          full_name: fullName.trim(),
-          phone: phone.trim(),
-          service: serviceLabel,
-          time_slot: timeSlot,
-          notes: combinedNotes,
-          status: "pending",
-        },
-        {
-          full_name: fullName.trim(),
-          phone: phone.trim(),
-          service: serviceLabel,
-          notes: combinedNotes,
-          status: "pending",
-        },
-      ];
+        body: JSON.stringify([payload]),
+      });
 
-      let lastErrText = "";
-      let inserted = false;
-
-      for (const payload of candidatePayloads) {
-        const res = await fetch(endpoint, {
-          method: "POST",
-          headers,
-          body: JSON.stringify([payload]),
-        });
-
-        if (res.ok) {
-          inserted = true;
-          break;
-        }
-
-        lastErrText = await res.text();
-        if (res.status < 400 || res.status >= 500) {
-          break;
-        }
-      }
-
-      if (!inserted) {
-        setErrorMsg(t.errorPrefix + (lastErrText || "Erreur d'insertion"));
+      if (!res.ok) {
+        const errText = await res.text();
+        setErrorMsg(t.errorPrefix + (errText || res.statusText));
       } else {
         setSuccessMsg(t.success);
         setFullName("");
