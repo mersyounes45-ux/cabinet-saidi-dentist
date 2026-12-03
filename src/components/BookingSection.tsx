@@ -5,6 +5,9 @@ const supabaseUrl =
 const supabaseAnonKey =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_SUPABASE_ANON_KEY || "";
 
+// الحد المسموح به لعدد أرقام الهاتف (يمكن تغييره بسهولة)
+const MAX_PHONE_DIGITS = 10;
+
 type LangCode = "fr" | "ar";
 
 // فترتان فقط: صباحية (08:30 - 12:00) ومسائية (13:00 - 17:00) بدون منع حجز الآخرين
@@ -21,7 +24,6 @@ const TIME_SLOTS = [
   },
 ];
 
-// كل خدمة تظهر بوضوح كامل بالفرنسية عند اختيار الفرنسية وبالعربية عند اختيار العربية
 const SERVICES = [
   {
     id: "consultation",
@@ -55,11 +57,15 @@ const TEXTS = {
     title: "Prendre rendez-vous au cabinet",
     subtitle:
       "Choisissez la date et la période souhaitées ; notre secrétariat confirmera votre rendez-vous selon les disponibilités.",
-    hoursHint: "Matin : 08h30–12h00 · Après-midi : 13h00–17h00",
+    hoursHint: "Fermé le vendredi · Matin : 08h30–12h00 · Après-midi : 13h00–17h00",
+    fridayClosed: "Non, le cabinet est fermé le vendredi. Veuillez choisir un autre jour.",
     fullName: "Nom complet",
     fullNamePlaceholder: "Ex. : Youssef Benali",
     phone: "Numéro de téléphone",
-    phonePlaceholder: "0550 00 00 00",
+    phonePlaceholder: "0550000000",
+    phoneLimitHint: `Limite autorisée : ${MAX_PHONE_DIGITS} chiffres`,
+    phoneCountComplete: "complet",
+    phoneIncomplete: `Veuillez saisir exactement ${MAX_PHONE_DIGITS} chiffres pour le numéro de téléphone.`,
     preferredDate: "Date souhaitée",
     timeSlot: "Période souhaitée",
     chooseSlot: "Choisir une période",
@@ -80,11 +86,15 @@ const TEXTS = {
     title: "حجز موعد في العيادة",
     subtitle:
       "اختر التاريخ والفترة المناسبة؛ وستقوم السكرتيرة بتأكيد الموعد وتنظيم العدد حسب جاهزية الطبيب.",
-    hoursHint: "الفترة الصباحية: 08:30–12:00 · الفترة المسائية: 13:00–17:00",
+    hoursHint: "العيادة مغلقة الجمعة · الفترة الصباحية: 08:30–12:00 · الفترة المسائية: 13:00–17:00",
+    fridayClosed: "لا، العيادة مغلقة يوم الجمعة، يرجى اختيار يوم آخر.",
     fullName: "الاسم الكامل",
     fullNamePlaceholder: "مثال: يوسف بن علي",
     phone: "رقم الهاتف",
-    phonePlaceholder: "0550 00 00 00",
+    phonePlaceholder: "0550000000",
+    phoneLimitHint: `العدد المسموح به: ${MAX_PHONE_DIGITS} أرقام`,
+    phoneCountComplete: "مكتمل",
+    phoneIncomplete: `يرجى إدخال ${MAX_PHONE_DIGITS} أرقام بالضبط لرقم الهاتف.`,
     preferredDate: "التاريخ المفضل",
     timeSlot: "الفترة المفضلة",
     chooseSlot: "اختر الفترة",
@@ -100,6 +110,19 @@ const TEXTS = {
     unexpectedError: "حدث خطأ غير متوقع أثناء إرسال الطلب.",
   },
 };
+
+function extractDigits(val: string): string {
+  return val.replace(/\D/g, "").slice(0, MAX_PHONE_DIGITS);
+}
+
+function isFridayDate(dateStr: string): boolean {
+  if (!dateStr) return false;
+  const parts = dateStr.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return false;
+  const [year, month, day] = parts;
+  const utcDate = new Date(Date.UTC(year, month - 1, day));
+  return utcDate.getUTCDay() === 5;
+}
 
 function detectExternalLang(): LangCode | null {
   if (typeof document === "undefined") return null;
@@ -138,7 +161,32 @@ export function BookingSection() {
 
   const t = TEXTS[lang];
   const isRtl = lang === "ar";
+  const isFriday = isFridayDate(preferredDate);
+  const digitCount = phone.length;
+  const isPhoneComplete = digitCount === MAX_PHONE_DIGITS;
   const selectedServiceObj = SERVICES.find((item) => item.id === serviceId) ?? SERVICES[0];
+
+  function handlePhoneChange(val: string) {
+    const cleaned = extractDigits(val);
+    setPhone(cleaned);
+    setSuccessMsg("");
+    if (
+      errorMsg === TEXTS.ar.phoneIncomplete ||
+      errorMsg === TEXTS.fr.phoneIncomplete
+    ) {
+      setErrorMsg("");
+    }
+  }
+
+  function handleDateChange(val: string) {
+    setPreferredDate(val);
+    setSuccessMsg("");
+    if (isFridayDate(val)) {
+      setErrorMsg(TEXTS[lang].fridayClosed);
+    } else if (errorMsg === TEXTS.ar.fridayClosed || errorMsg === TEXTS.fr.fridayClosed) {
+      setErrorMsg("");
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -147,6 +195,16 @@ export function BookingSection() {
 
     if (!fullName.trim() || !phone.trim() || !preferredDate || !timeSlot) {
       setErrorMsg(t.missingFields);
+      return;
+    }
+
+    if (!isPhoneComplete) {
+      setErrorMsg(t.phoneIncomplete);
+      return;
+    }
+
+    if (isFridayDate(preferredDate)) {
+      setErrorMsg(t.fridayClosed);
       return;
     }
 
@@ -166,6 +224,7 @@ export function BookingSection() {
         : "الفترة المسائية (13:00 - 17:00)";
 
     const combinedNotes = [
+      lang === "fr" ? `Date : ${preferredDate}` : `التاريخ: ${preferredDate}`,
       lang === "fr" ? `Période : ${periodLabel}` : `الفترة: ${periodLabel}`,
       notes.trim() || null,
     ]
@@ -175,44 +234,80 @@ export function BookingSection() {
     setLoading(true);
     try {
       const endpoint = `${supabaseUrl.replace(/\/$/, "")}/rest/v1/appointments`;
-      const payload = {
-        full_name: fullName.trim(),
-        phone: phone.trim(),
-        service: serviceLabel,
-        preferred_date: preferredDate,
-        preferred_time: timeSlot,
-        notes: combinedNotes,
-        status: "pending",
+      const headers = {
+        "Content-Type": "application/json",
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${supabaseAnonKey}`,
+        Prefer: "return=minimal",
       };
 
-      let res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: supabaseAnonKey,
-          Authorization: `Bearer ${supabaseAnonKey}`,
-          Prefer: "return=minimal",
+      const candidatePayloads: Record<string, unknown>[] = [
+        {
+          full_name: fullName.trim(),
+          phone: phone.trim(),
+          service: serviceLabel,
+          preferred_date: preferredDate,
+          time_slot: timeSlot,
+          notes: combinedNotes,
+          status: "pending",
         },
-        body: JSON.stringify([payload]),
-      });
+        {
+          full_name: fullName.trim(),
+          phone: phone.trim(),
+          service: serviceLabel,
+          preferred_date: preferredDate,
+          preferred_time: timeSlot,
+          notes: combinedNotes,
+          status: "pending",
+        },
+        {
+          full_name: fullName.trim(),
+          phone: phone.trim(),
+          service: serviceLabel,
+          preferred_date: preferredDate,
+          notes: combinedNotes,
+          status: "pending",
+        },
+        {
+          full_name: fullName.trim(),
+          phone: phone.trim(),
+          service: serviceLabel,
+          time_slot: timeSlot,
+          notes: combinedNotes,
+          status: "pending",
+        },
+        {
+          full_name: fullName.trim(),
+          phone: phone.trim(),
+          service: serviceLabel,
+          notes: combinedNotes,
+          status: "pending",
+        },
+      ];
 
-      if (!res.ok && res.status >= 400 && res.status < 500) {
-        const { preferred_time: _omit, ...fallbackPayload } = payload;
-        res = await fetch(endpoint, {
+      let lastErrText = "";
+      let inserted = false;
+
+      for (const payload of candidatePayloads) {
+        const res = await fetch(endpoint, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            apikey: supabaseAnonKey,
-            Authorization: `Bearer ${supabaseAnonKey}`,
-            Prefer: "return=minimal",
-          },
-          body: JSON.stringify([fallbackPayload]),
+          headers,
+          body: JSON.stringify([payload]),
         });
+
+        if (res.ok) {
+          inserted = true;
+          break;
+        }
+
+        lastErrText = await res.text();
+        if (res.status < 400 || res.status >= 500) {
+          break;
+        }
       }
 
-      if (!res.ok) {
-        const errText = await res.text();
-        setErrorMsg(t.errorPrefix + (errText || res.statusText));
+      if (!inserted) {
+        setErrorMsg(t.errorPrefix + (lastErrText || "Erreur d'insertion"));
       } else {
         setSuccessMsg(t.success);
         setFullName("");
@@ -227,6 +322,11 @@ export function BookingSection() {
       setLoading(false);
     }
   }
+
+  const counterText =
+    lang === "ar"
+      ? `${digitCount} / ${MAX_PHONE_DIGITS} أرقام${isPhoneComplete ? ` (${t.phoneCountComplete})` : ""}`
+      : `${digitCount} / ${MAX_PHONE_DIGITS} chiffres${isPhoneComplete ? ` (${t.phoneCountComplete})` : ""}`;
 
   return (
     <section
@@ -283,11 +383,28 @@ export function BookingSection() {
                 </label>
                 <input
                   type="tel"
+                  inputMode="numeric"
+                  maxLength={MAX_PHONE_DIGITS}
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => handlePhoneChange(e.target.value)}
                   placeholder={t.phonePlaceholder}
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  className={`w-full rounded-xl border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 ${
+                    isPhoneComplete
+                      ? "border-emerald-400 focus:ring-emerald-500"
+                      : "border-slate-300 focus:ring-teal-500"
+                  }`}
                 />
+                <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-500">{t.phoneLimitHint}</span>
+                  <span
+                    dir="ltr"
+                    className={`font-medium ${
+                      isPhoneComplete ? "text-emerald-700" : "text-slate-600"
+                    }`}
+                  >
+                    {counterText}
+                  </span>
+                </div>
               </div>
 
               <div>
@@ -297,7 +414,7 @@ export function BookingSection() {
                 <input
                   type="date"
                   value={preferredDate}
-                  onChange={(e) => setPreferredDate(e.target.value)}
+                  onChange={(e) => handleDateChange(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
                 <p className="mt-1 text-xs text-slate-500">{t.hoursHint}</p>
@@ -368,7 +485,7 @@ export function BookingSection() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || isFriday}
               className="w-full rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-semibold py-3 px-4 text-sm transition"
             >
               {loading ? t.submitting : t.submit}
