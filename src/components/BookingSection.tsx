@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 
 const supabaseUrl =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_SUPABASE_URL || "";
@@ -21,12 +21,33 @@ const TIME_SLOTS = [
   },
 ];
 
+// كل خدمة تظهر بوضوح كامل بالفرنسية عند اختيار الفرنسية وبالعربية عند اختيار العربية
 const SERVICES = [
-  { value: "فحص واستشارة", ar: "فحص واستشارة", fr: "Consultation & bilan" },
-  { value: "علاج التسوس والحشوات", ar: "علاج التسوس والحشوات", fr: "Soins & caries" },
-  { value: "تنظيف وتبييض الأسنان", ar: "تنظيف وتبييض الأسنان", fr: "Détartrage & blanchiment" },
-  { value: "علاج العصب والجذور", ar: "علاج العصب والجذور", fr: "Traitement canalaire" },
-  { value: "زراعة وتركيب الأسنان", ar: "زراعة وتركيب الأسنان", fr: "Implantologie & prothèse" },
+  {
+    id: "consultation",
+    ar: "فحص واستشارة",
+    fr: "Consultation et bilan dentaire",
+  },
+  {
+    id: "caries_fillings",
+    ar: "علاج التسوس والحشوات",
+    fr: "Soins des caries et obturations",
+  },
+  {
+    id: "cleaning_whitening",
+    ar: "تنظيف وتبييض الأسنان",
+    fr: "Détartrage et blanchiment",
+  },
+  {
+    id: "root_canal",
+    ar: "علاج العصب والجذور",
+    fr: "Traitement canalaire (endodontie)",
+  },
+  {
+    id: "implants_prosthetics",
+    ar: "زراعة وتركيب الأسنان",
+    fr: "Implantologie et prothèses dentaires",
+  },
 ];
 
 const TEXTS = {
@@ -80,11 +101,20 @@ const TEXTS = {
   },
 };
 
+function detectExternalLang(): LangCode | null {
+  if (typeof document === "undefined") return null;
+  const htmlLang = (document.documentElement.lang || "").toLowerCase();
+  const htmlDir = (document.documentElement.dir || "").toLowerCase();
+  if (htmlLang.startsWith("fr") || htmlDir === "ltr") return "fr";
+  if (htmlLang.startsWith("ar") || htmlDir === "rtl") return "ar";
+  return null;
+}
+
 export function BookingSection() {
-  const [lang, setLang] = useState<LangCode>("ar");
+  const [lang, setLang] = useState<LangCode>(() => detectExternalLang() ?? "ar");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
-  const [service, setService] = useState(SERVICES[0].value);
+  const [serviceId, setServiceId] = useState(SERVICES[0].id);
   const [preferredDate, setPreferredDate] = useState("");
   const [timeSlot, setTimeSlot] = useState("");
   const [notes, setNotes] = useState("");
@@ -92,8 +122,23 @@ export function BookingSection() {
   const [successMsg, setSuccessMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      const detected = detectExternalLang();
+      if (detected) {
+        setLang((prev) => (prev === detected ? prev : detected));
+      }
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["lang", "dir"],
+    });
+    return () => observer.disconnect();
+  }, []);
+
   const t = TEXTS[lang];
   const isRtl = lang === "ar";
+  const selectedServiceObj = SERVICES.find((item) => item.id === serviceId) ?? SERVICES[0];
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -110,7 +155,20 @@ export function BookingSection() {
       return;
     }
 
-    const combinedNotes = [`Période/الفترة: ${timeSlot}`, notes.trim() || null]
+    const serviceLabel = lang === "fr" ? selectedServiceObj.fr : selectedServiceObj.ar;
+    const periodLabel =
+      lang === "fr"
+        ? timeSlot === "08:30 - 12:00"
+          ? "Matin (08h30 - 12h00)"
+          : "Après-midi (13h00 - 17h00)"
+        : timeSlot === "08:30 - 12:00"
+        ? "الفترة الصباحية (08:30 - 12:00)"
+        : "الفترة المسائية (13:00 - 17:00)";
+
+    const combinedNotes = [
+      lang === "fr" ? `Période : ${periodLabel}` : `الفترة: ${periodLabel}`,
+      notes.trim() || null,
+    ]
       .filter(Boolean)
       .join(" | ");
 
@@ -120,7 +178,7 @@ export function BookingSection() {
       const payload = {
         full_name: fullName.trim(),
         phone: phone.trim(),
-        service,
+        service: serviceLabel,
         preferred_date: preferredDate,
         preferred_time: timeSlot,
         notes: combinedNotes,
@@ -270,12 +328,12 @@ export function BookingSection() {
                   {t.service}
                 </label>
                 <select
-                  value={service}
-                  onChange={(e) => setService(e.target.value)}
+                  value={serviceId}
+                  onChange={(e) => setServiceId(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
                 >
                   {SERVICES.map((item) => (
-                    <option key={item.value} value={item.value}>
+                    <option key={item.id} value={item.id}>
                       {lang === "ar" ? item.ar : item.fr}
                     </option>
                   ))}
